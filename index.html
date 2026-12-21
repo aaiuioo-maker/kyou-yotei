@@ -92,6 +92,25 @@ textarea { width: 100%; min-height: 180px; font: inherit; font-size: 16px; borde
 .m-foot .meta { flex: 1; text-align: left; margin: 0; }
 .m-btn { font-size: 13px; padding: 7px 10px; border-radius: 9px; background: #f4f1ea; color: var(--head); }
 .m-btn.del { color: #b23a3a; }
+/* 写真 */
+.m-photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; margin: 10px 0 4px; }
+.m-photos img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 10px; background: #eee; cursor: zoom-in; display: block; }
+.m-photos.one { grid-template-columns: 1fr; }
+.m-photos.one img { aspect-ratio: auto; max-height: 420px; object-fit: contain; background: #f4f1ea; }
+.pa-photos { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.pa-photos:empty { display: none; }
+.pa-ph { position: relative; width: 84px; height: 84px; }
+.pa-ph img { width: 100%; height: 100%; object-fit: cover; border-radius: 10px; }
+.pa-ph button { position: absolute; top: -6px; right: -6px; width: 26px; height: 26px; padding: 0; border-radius: 50%; background: #b23a3a; color: #fff; font-size: 14px; line-height: 26px; }
+.b-addphoto { width: 100%; margin-top: 10px; flex: none; }
+.viewer { position: fixed; inset: 0; background: rgba(0,0,0,.92); z-index: 50; display: none; flex-direction: column; align-items: center; justify-content: center;
+  padding: calc(14px + env(safe-area-inset-top)) 10px calc(14px + env(safe-area-inset-bottom)); }
+.viewer.show { display: flex; }
+.viewer img { max-width: 100%; max-height: calc(100% - 110px); object-fit: contain; border-radius: 6px; -webkit-touch-callout: default; }
+.v-btns { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; justify-content: center; }
+.v-btns button { background: #fff; color: var(--head); font-size: 15px; padding: 10px 14px; }
+.v-btns #vClose { background: #444; color: #fff; }
+.v-hint { color: #bbb; font-size: 12px; margin-top: 8px; }
 .toast { position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); transform: translateX(-50%);
   background: rgba(20,33,61,.92); color: #fff; padding: 10px 18px; border-radius: 20px; font-size: 14px; opacity: 0; transition: opacity .25s; pointer-events: none; }
 .toast.show { opacity: 1; }
@@ -262,7 +281,9 @@ textarea { width: 100%; min-height: 180px; font: inherit; font-size: 16px; borde
   <div class="btns">
     <button class="b-paste" id="bPaste">📋 コピーしたものを貼る</button>
     <button class="b-sub" id="bHand">✏️ 手で書く・貼る</button>
+    <button class="b-sub" id="bPhoto">🖼 写真を貼る</button>
   </div>
+  <input type="file" id="fileIn" accept="image/*" multiple hidden>
 
   <div class="paste-area" id="pasteArea">
     <p id="paHint">貼りたい文を、ここに貼りつけてください（長押し →「ペースト」）。前のメモは消えずに残ります。</p>
@@ -272,6 +293,8 @@ textarea { width: 100%; min-height: 180px; font: inherit; font-size: 16px; borde
 - 13:30 郵便局
 - 18:00 夕ごはん
 メモ：LINE の返事をする"></textarea>
+    <div class="pa-photos" id="paPhotos"></div>
+    <button class="b-sub b-addphoto" id="bAddPhoto">🖼 写真を足す</button>
     <div class="btns">
       <button class="b-ok" id="bSave">✅ メモにする</button>
       <button class="b-sub" id="bCancel">やめる</button>
@@ -282,6 +305,17 @@ textarea { width: 100%; min-height: 180px; font: inherit; font-size: 16px; borde
 
   <div id="memos"></div>
 </main>
+
+<!-- 写真を大きく見る画面 -->
+<div class="viewer" id="viewer">
+  <img id="vImg" alt="">
+  <div class="v-btns">
+    <button id="vCopy">📄 写真をコピー</button>
+    <button id="vSave">💾 保存・送る</button>
+    <button id="vClose">✕ とじる</button>
+  </div>
+  <div class="v-hint">写真を長押ししても保存できます</div>
+</div>
 <div class="toast" id="toast"></div>
 
 <script>
@@ -398,13 +432,53 @@ function firstLine(text) {
   return l || '（空のメモ）';
 }
 
+// ---------- 写真（端末の IndexedDB に入れる。メモには写真の番号だけ持たせる） ----------
+const photoUrl = new Map();   // 写真の番号 → 表示用の URL
+let dbp = null;
+function pdb() {
+  if (!dbp) dbp = new Promise((ok, ng) => {
+    const r = indexedDB.open('kyouYoteiPhotos', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('p');
+    r.onsuccess = () => ok(r.result); r.onerror = () => ng(r.error);
+  });
+  return dbp;
+}
+async function pPut(id, blob) { const d = await pdb(); return new Promise((ok, ng) => { const t = d.transaction('p', 'readwrite'); t.objectStore('p').put(blob, id); t.oncomplete = ok; t.onerror = () => ng(t.error); }); }
+async function pGet(id) { const d = await pdb(); return new Promise(ok => { const r = d.transaction('p').objectStore('p').get(id); r.onsuccess = () => ok(r.result || null); r.onerror = () => ok(null); }); }
+async function pDel(id) { const d = await pdb(); return new Promise(ok => { const t = d.transaction('p', 'readwrite'); t.objectStore('p').delete(id); t.oncomplete = ok; t.onerror = ok; }); }
+async function urlOf(id) {
+  if (photoUrl.has(id)) return photoUrl.get(id);
+  const b = await pGet(id); if (!b) return '';
+  const u = URL.createObjectURL(b); photoUrl.set(id, u); return u;
+}
+// 大きな写真は長い辺 1600px までに小さくして JPEG にする（端末の入れ物があふれないように）
+function shrink(file) {
+  return new Promise(ok => {
+    const img = new Image(), u = URL.createObjectURL(file);
+    img.onload = () => {
+      const MAX = 1600, s = Math.min(1, MAX / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.naturalWidth * s); c.height = Math.round(img.naturalHeight * s);
+      const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height); ctx.drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(u);
+      c.toBlob(b => ok(b || file), 'image/jpeg', 0.85);
+    };
+    img.onerror = () => { URL.revokeObjectURL(u); ok(file); };
+    img.src = u;
+  });
+}
+function newPhotoId() { return 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+function fillPhotos(root) {
+  root.querySelectorAll('img[data-photo]').forEach(async im => { if (!im.src) im.src = await urlOf(im.dataset.photo); });
+}
+
 function render() {
   const memos = load();
   const now = new Date(), nm = now.getHours() * 60 + now.getMinutes(), today = dayKey(now);
   $('todayLbl').textContent = (now.getMonth()+1) + '月' + now.getDate() + '日（' + WEEK[now.getDay()] + '）' + (memos.length ? '　メモ ' + memos.length + '件' : '');
   const box = $('memos');
   if (!memos.length) {
-    box.innerHTML = '<div class="sheet"><div class="empty"><div class="big">🗒️</div>まだメモがありません。<br>Claude Duet でまとめてもらった予定などをコピーして、<br>上の「📋 コピーしたものを貼る」を押してください。<br>貼るたびに新しいメモが足されます。</div></div>';
+    box.innerHTML = '<div class="sheet"><div class="empty"><div class="big">🗒️</div>まだメモがありません。<br>Claude Duet でまとめてもらった予定などをコピーして、<br>上の「📋 コピーしたものを貼る」を押してください。<br>写真は「🖼 写真を貼る」から入れられます。<br>貼るたびに新しいメモが足されます。</div></div>';
     $('next').classList.remove('show');
     return;
   }
@@ -414,15 +488,20 @@ function render() {
     const r = memoHtml(m, isToday, nm);
     if (isToday) r.timed.forEach(x => { if (x.start > nm && !(m.done || {})[x.id] && (!next || x.start < next.start)) next = x; });
     const open = i === 0 || openIds.has(m.id);
+    const ph = m.photos || [];
+    const phHtml = ph.length ? '<div class="m-photos' + (ph.length === 1 ? ' one' : '') + '">' + ph.map(p => '<img data-photo="' + p + '"' + (photoUrl.has(p) ? ' src="' + photoUrl.get(p) + '"' : '') + ' alt="写真">').join('') + '</div>' : '';
     html += '<details class="memo' + (isToday ? ' today' : '') + '" data-id="' + m.id + '"' + (open ? ' open' : '') + '>'
       + '<summary><span class="m-when">' + whenLabel(m.saved) + (isToday ? ' <span class="m-new">今日</span>' : '') + '</span>'
-      + '<span class="m-title">' + esc(firstLine(m.text)) + '</span></summary>'
-      + '<div class="sheet">' + r.html + '</div>'
+      + '<span class="m-title">' + esc(memoTitle(m)) + '</span></summary>'
+      + '<div class="sheet">' + r.html + phHtml + '</div>'
       + '<div class="m-foot"><span class="meta">' + r.count + '</span>'
-      + '<button class="m-btn" data-act="edit">✏️ 直す</button><button class="m-btn" data-act="copy">📄 コピー</button><button class="m-btn del" data-act="del">🗑 消す</button></div>'
+      + '<button class="m-btn" data-act="edit">✏️ 直す</button>'
+      + (m.text ? '<button class="m-btn" data-act="copy">📄 コピー</button>' : '')
+      + '<button class="m-btn del" data-act="del">🗑 消す</button></div>'
       + '</details>';
   });
   box.innerHTML = html;
+  fillPhotos(box);
   if (next) {
     const left = next.start - nm;
     $('nextWhat').textContent = next.time + '　' + next.text.replace(/\*\*/g, '');
@@ -430,45 +509,144 @@ function render() {
     $('next').classList.add('show');
   } else $('next').classList.remove('show');
 }
+function memoTitle(m) {
+  const n = (m.photos || []).length;
+  if (m.text && m.text.trim()) return firstLine(m.text) + (n ? '　📷' + n : '');
+  return n ? '📷 写真 ' + n + '枚' : '（空のメモ）';
+}
+
+// ---------- 書く欄（新しいメモ・直すとき） ----------
+let paPhotos = [];   // 書く欄の写真：{ id } は前からある写真、{ blob, url } は新しく足す写真
+function drawPaPhotos() {
+  $('paPhotos').innerHTML = paPhotos.map((p, i) => '<div class="pa-ph"><img src="' + (p.url || photoUrl.get(p.id) || '') + '"' + (p.id ? ' data-photo="' + p.id + '"' : '') + ' alt="写真"><button data-i="' + i + '" aria-label="写真をはずす">✕</button></div>').join('');
+  fillPhotos($('paPhotos'));
+}
+async function addPaFiles(files) {
+  for (const f of files) { if (!f.type || !f.type.startsWith('image/')) continue; const b = await shrink(f); paPhotos.push({ blob: b, url: URL.createObjectURL(b) }); }
+  drawPaPhotos();
+}
 
 // 新しいメモを足す（前のメモはそのまま残す）。editId があればそのメモを直す
-function saveText(text) {
+async function saveMemo(text, photos) {
   text = (text || '').trim();
-  if (!text) { toast('貼る文がありません'); return false; }
+  photos = photos || [];
+  if (!text && !photos.length) { toast('貼るものがありません'); return false; }
+  // 新しい写真をしまう
+  const ids = [];
+  for (const p of photos) {
+    if (p.id) { ids.push(p.id); continue; }
+    const id = newPhotoId();
+    try { await pPut(id, p.blob); } catch (e) { toast('写真をしまえませんでした'); return false; }
+    if (p.url) photoUrl.set(id, p.url);
+    ids.push(id);
+  }
   const memos = load();
   if (editId != null) {
     const m = memos.find(x => x.id === editId);
-    if (m) { if (m.text !== text) { m.text = text; m.done = {}; } store(memos); render(); toast('直しました'); return true; }
+    if (m) {
+      (m.photos || []).filter(id => !ids.includes(id)).forEach(id => { pDel(id); photoUrl.delete(id); });
+      if (m.text !== text) { m.text = text; m.done = {}; }
+      m.photos = ids;
+      store(memos); render(); toast('直しました'); return true;
+    }
   }
-  if (memos[0] && memos[0].text === text) { toast('同じメモがもうあります'); return true; }
-  memos.unshift({ id: Date.now(), text, saved: Date.now(), done: {} });
+  if (!ids.length && memos[0] && memos[0].text === text && !(memos[0].photos || []).length) { toast('同じメモがもうあります'); return true; }
+  memos.unshift({ id: Date.now(), text, photos: ids, saved: Date.now(), done: {} });
   store(memos);
   render();
-  toast('新しいメモを足しました');
+  toast(ids.length && !text ? '写真のメモを足しました' : '新しいメモを足しました');
   return true;
 }
 
-function openArea(val, id) {
+function openArea(val, id, photos) {
   editId = id == null ? null : id;
+  paPhotos = (photos || []).map(p => ({ id: p }));
+  drawPaPhotos();
   $('paHint').textContent = editId == null
-    ? '貼りたい文を、ここに貼りつけてください（長押し →「ペースト」）。前のメモは消えずに残ります。'
+    ? '貼りたい文や写真を入れてください（長押し →「ペースト」）。前のメモは消えずに残ります。'
     : 'このメモを直します。直したら「✅ 直す」を押してください。';
   $('bSave').textContent = editId == null ? '✅ メモにする' : '✅ 直す';
-  $('ta').value = val; $('pasteArea').classList.add('show'); $('ta').focus();
+  $('ta').value = val; $('pasteArea').classList.add('show');
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
+function closeArea() { $('pasteArea').classList.remove('show'); editId = null; paPhotos = []; drawPaPhotos(); }
 
+// 「コピーしたものを貼る」：コピーした写真があれば写真、なければ文を貼る
 $('bPaste').onclick = async () => {
   try {
-    const text = await navigator.clipboard.readText();
-    if (text && text.trim()) { editId = null; saveText(text); window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
-    toast('コピーした文がありません');
+    if (navigator.clipboard.read) {
+      const items = await navigator.clipboard.read();
+      const files = []; let text = '';
+      for (const it of items) {
+        const t = it.types.find(x => x.startsWith('image/'));
+        if (t) files.push(new File([await it.getType(t)], 'photo', { type: t }));
+        else if (!text && it.types.includes('text/plain')) text = await (await it.getType('text/plain')).text();
+      }
+      if (files.length || text.trim()) {
+        const photos = [];
+        for (const f of files) photos.push({ blob: await shrink(f) });
+        editId = null; await saveMemo(text, photos); window.scrollTo({ top: 0, behavior: 'smooth' }); return;
+      }
+    } else {
+      const text = await navigator.clipboard.readText();
+      if (text && text.trim()) { editId = null; await saveMemo(text, []); window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+    }
+    toast('コピーしたものがありません');
   } catch (e) { /* 読めないときは手で貼る欄を出す */ }
   openArea('');
 };
-$('bHand').onclick = () => openArea('');
-$('bCancel').onclick = () => { $('pasteArea').classList.remove('show'); editId = null; };
-$('bSave').onclick = () => { if (saveText($('ta').value)) { $('pasteArea').classList.remove('show'); editId = null; } };
+$('bHand').onclick = () => { openArea(''); $('ta').focus(); };
+// 「写真を貼る」：写真を選ぶと、そのまま写真のメモになる
+let photoTarget = 'new';
+$('bPhoto').onclick = () => { photoTarget = 'new'; $('fileIn').value = ''; $('fileIn').click(); };
+$('bAddPhoto').onclick = () => { photoTarget = 'area'; $('fileIn').value = ''; $('fileIn').click(); };
+$('fileIn').onchange = async () => {
+  const files = Array.from($('fileIn').files || []); if (!files.length) return;
+  if (photoTarget === 'area') { await addPaFiles(files); return; }
+  toast('写真を入れています…');
+  const photos = [];
+  for (const f of files) photos.push({ blob: await shrink(f) });
+  photos.forEach(p => p.url = URL.createObjectURL(p.blob));
+  editId = null; await saveMemo('', photos); window.scrollTo({ top: 0, behavior: 'smooth' });
+};
+// 書く欄に写真を貼りつけたとき（パソコンなど）
+$('ta').addEventListener('paste', e => {
+  const files = Array.from((e.clipboardData && e.clipboardData.files) || []).filter(f => f.type.startsWith('image/'));
+  if (files.length) { e.preventDefault(); addPaFiles(files); }
+});
+$('paPhotos').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  paPhotos.splice(+b.dataset.i, 1); drawPaPhotos();
+};
+$('bCancel').onclick = closeArea;
+$('bSave').onclick = async () => { if (await saveMemo($('ta').value, paPhotos)) { paPhotos = []; closeArea(); } };
+
+// ---------- 写真を大きく見る ----------
+let vPhoto = null;
+function openViewer(id) { vPhoto = id; $('vImg').src = photoUrl.get(id) || ''; urlOf(id).then(u => { if (vPhoto === id) $('vImg').src = u; }); $('viewer').classList.add('show'); }
+$('vClose').onclick = () => { $('viewer').classList.remove('show'); vPhoto = null; };
+$('viewer').onclick = e => { if (e.target.id === 'viewer') $('vClose').onclick(); };
+function pngOf(id) {
+  return pGet(id).then(b => new Promise(ok => {
+    const img = new Image(), u = URL.createObjectURL(b);
+    img.onload = () => { const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight; c.getContext('2d').drawImage(img, 0, 0); URL.revokeObjectURL(u); c.toBlob(ok, 'image/png'); };
+    img.src = u;
+  }));
+}
+$('vCopy').onclick = async () => {
+  if (!vPhoto) return;
+  try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': pngOf(vPhoto) })]); toast('写真をコピーしました'); }
+  catch (e) { toast('コピーできませんでした。写真を長押ししてください'); }
+};
+$('vSave').onclick = async () => {
+  if (!vPhoto) return;
+  const b = await pGet(vPhoto); if (!b) return;
+  const f = new File([b], 'memo-photo.jpg', { type: b.type || 'image/jpeg' });
+  try {
+    if (navigator.canShare && navigator.canShare({ files: [f] })) { await navigator.share({ files: [f] }); return; }
+  } catch (e) { if (e && e.name === 'AbortError') return; }
+  const a = document.createElement('a'); a.href = await urlOf(vPhoto); a.download = 'memo-photo.jpg'; a.click();
+};
 
 $('memos').addEventListener('toggle', e => {
   const d = e.target; if (!d.classList || !d.classList.contains('memo')) return;
@@ -478,15 +656,18 @@ $('memos').addEventListener('toggle', e => {
 $('memos').onclick = async e => {
   const memoEl = e.target.closest('.memo'); if (!memoEl) return;
   const id = +memoEl.dataset.id;
+  const pim = e.target.closest('img[data-photo]');
+  if (pim) { openViewer(pim.dataset.photo); return; }
   const memos = load(); const m = memos.find(x => x.id === id); if (!m) return;
   const btn = e.target.closest('.m-btn');
   if (btn) {
     const act = btn.dataset.act;
-    if (act === 'edit') openArea(m.text, id);
+    if (act === 'edit') openArea(m.text, id, m.photos);
     else if (act === 'copy') {
       try { await navigator.clipboard.writeText(m.text); toast('コピーしました'); } catch (err) { toast('コピーできませんでした'); }
     } else if (act === 'del') {
-      if (!confirm(whenLabel(m.saved) + ' のメモを消しますか？\n「' + firstLine(m.text) + '」')) return;
+      if (!confirm(whenLabel(m.saved) + ' のメモを消しますか？\n「' + memoTitle(m) + '」')) return;
+      (m.photos || []).forEach(p => { pDel(p); photoUrl.delete(p); });
       store(memos.filter(x => x.id !== id)); openIds.delete(id); render(); toast('消しました');
     }
     return;

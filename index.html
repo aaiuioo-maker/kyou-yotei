@@ -1,0 +1,626 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="今日の予定">
+<meta name="theme-color" content="#14213d">
+<link rel="apple-touch-icon" id="appleIcon" href="">
+<link rel="icon" id="favIcon" href="">
+<title>今日の予定</title>
+<style>
+:root {
+  --bg: #f4f1ea; --card: #ffffff; --ink: #222; --sub: #6b6b6b;
+  --head: #14213d; --accent: #d97757; --now: #2a9d8f; --done: #b8b8b8; --line: #e4ded2;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--ink);
+  font-family: -apple-system, "Hiragino Sans", "Yu Gothic UI", "Segoe UI", sans-serif; }
+body { padding-bottom: calc(40px + env(safe-area-inset-bottom)); -webkit-text-size-adjust: 100%; }
+
+/* ヘッダー */
+.statusbar { background: var(--head); color: #fff; padding: calc(10px + env(safe-area-inset-top)) 12px 12px;
+  display: flex; align-items: flex-end; gap: 4px; position: sticky; top: 0; z-index: 10; box-shadow: 0 2px 8px rgba(0,0,0,.2); }
+.title-box { flex: 1; min-width: 0; }
+.title-box h1 { margin: 0; font-size: 20px; letter-spacing: .05em; }
+.title-box .today { font-size: 13px; opacity: .85; margin-top: 2px; }
+.clock { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; padding-bottom: 2px; }
+
+main { max-width: 640px; margin: 0 auto; padding: 14px 12px; }
+
+/* ボタン */
+.btns { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+button { font: inherit; border: none; border-radius: 12px; padding: 12px 14px; font-size: 16px; font-weight: 700;
+  cursor: pointer; -webkit-tap-highlight-color: transparent; }
+button:active { transform: scale(.97); }
+.b-paste { background: var(--accent); color: #fff; flex: 1 1 100%; font-size: 19px; padding: 16px; box-shadow: 0 3px 0 #b55a3d; }
+.b-sub { background: #fff; color: var(--head); border: 1.5px solid var(--line); flex: 1; }
+
+/* 貼りつけ欄 */
+.paste-area { display: none; background: var(--card); border-radius: 14px; padding: 12px; margin-bottom: 14px; border: 1.5px solid var(--line); }
+.paste-area.show { display: block; }
+.paste-area p { margin: 0 0 8px; font-size: 14px; color: var(--sub); }
+textarea { width: 100%; min-height: 180px; font: inherit; font-size: 16px; border: 1.5px solid var(--line); border-radius: 10px; padding: 10px; }
+.paste-area .btns { margin: 10px 0 0; }
+.b-ok { background: var(--now); color: #fff; flex: 2; }
+
+/* 次の予定 */
+.next { background: var(--head); color: #fff; border-radius: 14px; padding: 12px 14px; margin-bottom: 14px; display: none; }
+.next.show { display: block; }
+.next .lbl { font-size: 12px; opacity: .8; }
+.next .what { font-size: 18px; font-weight: 700; margin-top: 3px; }
+.next .left { font-size: 13px; color: #ffd6c6; margin-top: 3px; }
+
+/* 予定の表示 */
+.sheet { background: var(--card); border-radius: 14px; padding: 6px 14px 12px; border: 1.5px solid var(--line); }
+.sheet h2 { font-size: 17px; margin: 14px 0 6px; padding-left: 8px; border-left: 5px solid var(--accent); color: var(--head); }
+.sheet h3 { font-size: 15px; margin: 12px 0 4px; color: var(--head); }
+.sheet p { margin: 6px 0; line-height: 1.6; }
+.item { display: flex; gap: 10px; align-items: flex-start; padding: 10px 4px; border-bottom: 1px dashed var(--line); cursor: pointer; }
+.item:last-child { border-bottom: none; }
+.chk { width: 24px; height: 24px; border: 2px solid #bbb; border-radius: 7px; flex-shrink: 0; margin-top: 1px;
+  display: flex; align-items: center; justify-content: center; color: #fff; font-size: 16px; font-weight: 900; }
+.time { flex-shrink: 0; min-width: 62px; font-weight: 800; color: var(--accent); font-variant-numeric: tabular-nums; line-height: 1.5; }
+.text { flex: 1; line-height: 1.5; word-break: break-word; }
+.item.now { background: #e6f5f3; border-radius: 10px; border-bottom-color: transparent; }
+.item.now .time { color: var(--now); }
+.item.now .text::after { content: "  ◀ いまここ"; color: var(--now); font-size: 12px; font-weight: 700; }
+.item.past .time, .item.past .text { color: #999; }
+.item.done .chk { background: var(--now); border-color: var(--now); }
+.item.done .text, .item.done .time { color: var(--done); text-decoration: line-through; }
+.empty { text-align: center; color: var(--sub); padding: 30px 10px; line-height: 1.8; }
+.empty .big { font-size: 46px; }
+.meta { font-size: 12px; color: var(--sub); text-align: right; margin-top: 8px; }
+
+/* 前の日 */
+.hist { margin-top: 18px; }
+.hist summary { font-weight: 700; color: var(--head); cursor: pointer; padding: 6px 0; }
+.hist a { display: block; padding: 9px 10px; background: #fff; border-radius: 10px; margin: 6px 0; color: var(--head); text-decoration: none; border: 1px solid var(--line); }
+.hist a.cur { border-color: var(--accent); font-weight: 700; }
+.toast { position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); transform: translateX(-50%);
+  background: rgba(20,33,61,.92); color: #fff; padding: 10px 18px; border-radius: 20px; font-size: 14px; opacity: 0; transition: opacity .25s; pointer-events: none; }
+.toast.show { opacity: 1; }
+
+/* === Claude Code のキャラクター（ヘッダー左上） === */
+.cc-wrap { width: 62px; height: 40px; flex-shrink: 0; display: flex; justify-content: center; }
+.cc-mascot { display: flex; flex-direction: column; align-items: center; gap: 3px; text-decoration: none; padding-top: 4px; }
+.cc-mascot svg { width: 36px; height: 27px; shape-rendering: crispEdges; overflow: visible; transform-origin: center; }
+.cc-mascot .cc-label { font-family: -apple-system, "Segoe UI", sans-serif; font-size: 7px; font-weight: 700; letter-spacing: 0.05em; color: #d97757; opacity: 0.8; white-space: nowrap; }
+.cc-body { fill: #d97757; }
+.cc-eye { fill: #1a1612; transform-box: fill-box; transform-origin: center; }
+.cc-eye { animation: cc-blink 4s infinite; }
+@keyframes cc-blink { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(0.1); } }
+
+/* === GitHub のマーク === */
+.gh-mascot { --gh-disc: #e6edf3; --gh-cat: #14213d; --gh-text: #c9d1d9; }
+.gh-wrap { width: 50px; height: 46px; flex-shrink: 0; display: flex; justify-content: center; align-items: flex-end; margin-right: 6px; }
+.gh-mascot { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 46px; gap: 3px; text-decoration: none; }
+.gh-mascot svg { width: 24px; height: 24px; overflow: visible; }
+.gh-label { font-family: -apple-system, "Segoe UI", sans-serif; font-size: 7px; font-weight: 700; letter-spacing: 0.05em; color: var(--gh-text); opacity: 0.8; white-space: nowrap; }
+.gh-disc, .gh-dot { fill: var(--gh-disc); }
+.gh-cat { fill: var(--gh-cat); }
+.gh-tail-line { fill: none; stroke: var(--gh-cat); stroke-width: 0.8; stroke-linecap: round; }
+.gh-all { transform-box: view-box; transform-origin: 8px 8px; }
+.gh-head { transform-box: view-box; transform-origin: 8px 10.4px; animation: gh-tilt 5s ease-in-out infinite; }
+.gh-tail { transform-box: view-box; transform-origin: 6.5px 12.35px; animation: gh-wag 1.4s ease-in-out infinite alternate; }
+.gh-eyes { fill: var(--gh-disc); transform-box: fill-box; transform-origin: center; animation: gh-wink 6s 2s infinite; }
+.gh-mascot.spin .gh-all { animation: gh-spin 0.7s cubic-bezier(0.34,1.4,0.64,1); }
+.cc-wrap { height: 46px; align-items: flex-end; }
+.cc-mascot { height: 46px; justify-content: flex-end; padding-top: 0; gap: 3px; }
+@keyframes gh-tilt { 0%,60%,100% { transform: rotate(0); } 68% { transform: rotate(-9deg); } 78% { transform: rotate(-9deg); } 86% { transform: rotate(6deg); } 92% { transform: rotate(0); } }
+@keyframes gh-wag { from { transform: rotate(-14deg); } to { transform: rotate(12deg); } }
+@keyframes gh-wink { 0%,88%,100% { transform: scaleY(0); } 90%,95% { transform: scaleY(1); } }
+@keyframes gh-spin { 0% { transform: rotate(0) scale(1); } 50% { transform: rotate(180deg) scale(1.15); } 100% { transform: rotate(360deg) scale(1); } }
+</style>
+</head>
+<body>
+<!-- ===== キャラクターの自己紹介（左上の Claude Code と GitHub のマークをタップすると出る。cc-intro） ===== -->
+<style>
+  #ccIntro {
+    display: none; position: fixed; inset: 0; z-index: 99999;
+    background: rgba(0,0,0,0.75);
+    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+    align-items: center; justify-content: center; padding: 20px;
+    font-family: -apple-system, BlinkMacSystemFont, 'Hiragino Sans', 'Yu Gothic', sans-serif;
+  }
+  #ccIntro.show { display: flex; animation: ccIntroFade 0.2s; }
+  @keyframes ccIntroFade { from { opacity: 0; } to { opacity: 1; } }
+  #ccIntro .ccx-box {
+    width: 100%; max-width: 330px; box-sizing: border-box;
+    background: #0b1120; border: 3px double #f8f8f8; border-radius: 6px;
+    padding: 18px 16px 14px; text-align: center;
+    box-shadow: 0 20px 60px rgba(0,0,0,0.6);
+  }
+  #ccIntro .ccx-pic { height: 104px; display: none; align-items: flex-end; justify-content: center; margin-bottom: 8px; }
+  #ccIntro .ccx-box[data-who="cc"] .ccx-pic-cc, #ccIntro .ccx-box[data-who="gh"] .ccx-pic-gh { display: flex; }
+  #ccIntro .ccx-pic-cc svg { width: 153px; height: 103.5px; shape-rendering: crispEdges; overflow: visible; }
+  #ccIntro .ccx-pic .gh-mascot { --gh-disc: #e6edf3; --gh-cat: #0b1120; height: auto; display: block; }
+  #ccIntro .ccx-pic .gh-mascot svg { width: 88px; height: 88px; overflow: visible; }
+  #ccIntro .ccx-name { font-size: 17px; font-weight: 800; margin-bottom: 8px; letter-spacing: 1px; }
+  #ccIntro .ccx-box[data-who="cc"] .ccx-name { color: #d97757; }
+  #ccIntro .ccx-box[data-who="gh"] .ccx-name { color: #e6edf3; }
+  #ccIntro .ccx-msg {
+    text-align: left; min-height: 8.8em; box-sizing: border-box;
+    background: #000; border: 2px solid #475569; border-radius: 4px;
+    padding: 10px 12px;
+    color: #f8f8f8; font-size: 14px; font-weight: 700; line-height: 1.75;
+    white-space: pre-line;
+  }
+  #ccIntro .ccx-actions { display: flex; gap: 8px; margin-top: 12px; }
+  #ccIntro .ccx-btn {
+    flex: 1; padding: 11px 8px; border-radius: 10px; box-sizing: border-box;
+    font-family: inherit; font-size: 13px; font-weight: 700; cursor: pointer; text-decoration: none;
+    display: flex; align-items: center; justify-content: center;
+  }
+  #ccIntro .ccx-link { background: rgba(51, 65, 85, 0.6); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.3); }
+  #ccIntro .ccx-close { background: #f8f8f8; color: #0b1120; border: none; }
+  #ccIntro .ccx-btn:active { transform: scale(0.97); }
+</style>
+<div id="ccIntro">
+  <div class="ccx-box" data-who="cc">
+    <div class="ccx-pic ccx-pic-cc"><svg class="cc-anim" viewBox="0 -7 34 23" aria-hidden="true"></svg></div>
+    <div class="ccx-pic ccx-pic-gh"><span class="gh-mascot">
+      <svg viewBox="0 0 16 16" aria-hidden="true">
+        <defs><clipPath id="ghClipIntro"><circle cx="8" cy="8" r="8"/></clipPath></defs>
+        <g class="gh-all">
+          <circle class="gh-disc" cx="8" cy="8" r="8"/>
+          <g clip-path="url(#ghClipIntro)">
+            <path class="gh-cat" d="M6.75 10.3 C6.45 10.7 6.3 11.2 6.3 11.8 L6.3 15.1 Q6.3 15.6 6.8 15.6 L9.2 15.6 Q9.7 15.6 9.7 15.1 L9.7 11.8 C9.7 11.2 9.55 10.7 9.25 10.3 Z"/>
+            <g class="gh-head">
+              <path class="gh-cat" d="M4.15 4.75 C3.85 3.85 3.95 2.85 4.3 2.1 C4.3 2.1 5.05 1.95 6.35 2.9 C6.9 2.75 7.45 2.68 8 2.68 C8.55 2.68 9.1 2.75 9.65 2.9 C10.95 1.95 11.7 2.1 11.7 2.1 C12.05 2.85 12.15 3.85 11.85 4.75 C12.4 5.3 12.75 6.0 12.75 6.95 C12.75 9.75 10.95 10.45 8 10.55 C5.05 10.45 3.25 9.75 3.25 6.95 C3.25 6.0 3.6 5.3 4.15 4.75 Z"/>
+              <rect class="gh-eyes" x="5.5" y="6.1" width="1" height="1.5" rx="0.5"/>
+              <rect class="gh-eyes" x="9.5" y="6.1" width="1" height="1.5" rx="0.5"/>
+            </g>
+            <g class="gh-tail">
+              <path class="gh-tail-line" d="M6.5 12.35 C5.3 12.55 4.65 12.0 4.25 11.25 C3.95 10.7 3.6 10.35 3.0 10.25"/>
+              <circle class="gh-dot" cx="5.5" cy="12.2" r="0.17"/>
+              <circle class="gh-dot" cx="4.75" cy="11.75" r="0.17"/>
+              <circle class="gh-dot" cx="4.25" cy="11.05" r="0.17"/>
+              <circle class="gh-dot" cx="3.7" cy="10.5" r="0.17"/>
+            </g>
+          </g>
+        </g>
+      </svg>
+    </span></div>
+    <div class="ccx-name"></div>
+    <div class="ccx-msg"></div>
+    <div class="ccx-actions">
+      <a class="ccx-btn ccx-link" href="#" target="_blank" rel="noopener">公式ページを見る</a>
+      <button type="button" class="ccx-btn ccx-close">とじる</button>
+    </div>
+  </div>
+</div>
+<!-- ===== ここまで キャラクターの自己紹介 ===== -->
+<header class="statusbar">
+  <div class="cc-wrap">
+    <a class="cc-mascot" href="https://claude.com/claude-code" target="_blank" rel="noopener" title="Claude Code で作成" aria-label="Claude Code で作成">
+      <svg viewBox="0 -1 12 9" aria-hidden="true">
+        <rect class="cc-body cc-leg" x="2" y="6" width="1" height="2"/>
+        <rect class="cc-body cc-leg" x="4" y="6" width="1" height="2"/>
+        <rect class="cc-body cc-leg" x="7" y="6" width="1" height="2"/>
+        <rect class="cc-body cc-leg" x="9" y="6" width="1" height="2"/>
+        <g class="cc-hop">
+          <rect class="cc-body" x="2" y="0" width="8" height="6"/>
+          <rect class="cc-body cc-arm-l" x="0" y="2" width="2" height="2"/>
+          <rect class="cc-body cc-arm-r" x="10" y="2" width="2" height="2"/>
+          <rect class="cc-eye" x="3" y="1" width="1" height="1"/>
+          <rect class="cc-eye" x="8" y="1" width="1" height="1"/>
+        </g>
+      </svg>
+      <span class="cc-label">Claude Code</span>
+    </a>
+  </div>
+  <div class="gh-wrap">
+    <a class="gh-mascot" href="https://github.com/aaiuioo-maker/kyou-yotei" target="_blank" rel="noopener" title="GitHub で公開" aria-label="GitHub で公開">
+      <svg viewBox="0 0 16 16" aria-hidden="true">
+        <defs><clipPath id="ghClip"><circle cx="8" cy="8" r="8"/></clipPath></defs>
+        <g class="gh-all">
+          <circle class="gh-disc" cx="8" cy="8" r="8"/>
+          <g clip-path="url(#ghClip)">
+            <path class="gh-cat" d="M6.75 10.3 C6.45 10.7 6.3 11.2 6.3 11.8 L6.3 15.1 Q6.3 15.6 6.8 15.6 L9.2 15.6 Q9.7 15.6 9.7 15.1 L9.7 11.8 C9.7 11.2 9.55 10.7 9.25 10.3 Z"/>
+            <g class="gh-head">
+              <path class="gh-cat" d="M4.15 4.75 C3.85 3.85 3.95 2.85 4.3 2.1 C4.3 2.1 5.05 1.95 6.35 2.9 C6.9 2.75 7.45 2.68 8 2.68 C8.55 2.68 9.1 2.75 9.65 2.9 C10.95 1.95 11.7 2.1 11.7 2.1 C12.05 2.85 12.15 3.85 11.85 4.75 C12.4 5.3 12.75 6.0 12.75 6.95 C12.75 9.75 10.95 10.45 8 10.55 C5.05 10.45 3.25 9.75 3.25 6.95 C3.25 6.0 3.6 5.3 4.15 4.75 Z"/>
+              <rect class="gh-eyes" x="5.5" y="6.1" width="1" height="1.5" rx="0.5"/>
+              <rect class="gh-eyes" x="9.5" y="6.1" width="1" height="1.5" rx="0.5"/>
+            </g>
+            <g class="gh-tail">
+              <path class="gh-tail-line" d="M6.5 12.35 C5.3 12.55 4.65 12.0 4.25 11.25 C3.95 10.7 3.6 10.35 3.0 10.25"/>
+              <circle class="gh-dot" cx="5.5" cy="12.2" r="0.17"/>
+              <circle class="gh-dot" cx="4.75" cy="11.75" r="0.17"/>
+              <circle class="gh-dot" cx="4.25" cy="11.05" r="0.17"/>
+              <circle class="gh-dot" cx="3.7" cy="10.5" r="0.17"/>
+            </g>
+          </g>
+        </g>
+      </svg>
+      <span class="gh-label">GitHub</span>
+    </a>
+  </div>
+  <div class="title-box">
+    <h1>今日の予定</h1>
+    <div class="today" id="todayLbl"></div>
+  </div>
+  <div class="clock" id="clock"></div>
+</header>
+
+<main>
+  <div class="btns">
+    <button class="b-paste" id="bPaste">📋 コピーした予定を貼る</button>
+    <button class="b-sub" id="bHand">✏️ 手で貼る・直す</button>
+    <button class="b-sub" id="bClear">🗑 消す</button>
+  </div>
+
+  <div class="paste-area" id="pasteArea">
+    <p>Claude Duet でまとめてもらった予定を、ここに貼りつけてください（長押し →「ペースト」）。</p>
+    <textarea id="ta" placeholder="例：
+## 12月21日（日）の予定
+- 9:00〜10:00 年賀状を書く
+- 13:30 郵便局
+- 18:00 夕ごはん
+メモ：LINE の返事をする"></textarea>
+    <div class="btns">
+      <button class="b-ok" id="bSave">✅ これで見る</button>
+      <button class="b-sub" id="bCancel">やめる</button>
+    </div>
+  </div>
+
+  <div class="next" id="next"><div class="lbl">つぎの予定</div><div class="what" id="nextWhat"></div><div class="left" id="nextLeft"></div></div>
+
+  <div class="sheet" id="sheet"></div>
+  <div class="meta" id="meta"></div>
+
+  <details class="hist" id="hist"><summary>📅 前の日の予定</summary><div id="histList"></div></details>
+</main>
+<div class="toast" id="toast"></div>
+
+<script>
+// =============================================================
+// 今日の予定：Claude Duet にまとめてもらった予定を貼って見るアプリ
+//   日ごとに端末（localStorage）へ保存。時間のある行は時刻つきの行にして、
+//   いまの予定・すんだ予定・つぎの予定がひと目でわかるようにする。行をタップでチェック。
+// =============================================================
+const KEY = 'kyouYotei.v1';
+const $ = id => document.getElementById(id);
+const WEEK = ['日','月','火','水','木','金','土'];
+
+function dayKey(d) { return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); }
+function dayLabel(k) { const [y,m,d] = k.split('-').map(Number); const dt = new Date(y, m-1, d); return m + '月' + d + '日（' + WEEK[dt.getDay()] + '）'; }
+function load() { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } }
+function store(db) { localStorage.setItem(KEY, JSON.stringify(db)); }
+
+let viewKey = dayKey(new Date());   // 見ている日
+let parsed = [];                    // 今の表示の行
+
+function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('show'), 1800); }
+function esc(s) { return s.replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+function inline(s) { return esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`(.+?)`/g, '$1'); }
+
+// 全角の数字・記号をふつうの形に
+function norm(s) { return s.replace(/[０-９：]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)); }
+
+// 「9:00」「09:00〜10:30」「9時」「9時半」「午後2時」などを見つける
+const TIME_RE = /^((?:午前|午後|AM|PM|am|pm)?\s*\d{1,2}(?::\d{2}|時(?:\d{1,2}分|半)?)(?:\s*(?:[〜~～\-–ー－]|から)\s*(?:(?:午前|午後)?\s*\d{1,2}(?::\d{2}|時(?:\d{1,2}分|半)?))?)?)\s*[：:\s　|｜]*\s*(.*)$/;
+function toMin(t) {
+  const m = t.match(/(午前|午後|AM|PM|am|pm)?\s*(\d{1,2})(?::(\d{2})|時(?:(\d{1,2})分|(半))?)/);
+  if (!m) return null;
+  let h = +m[2]; const mi = m[3] ? +m[3] : m[4] ? +m[4] : m[5] ? 30 : 0;
+  if (/午後|PM|pm/.test(m[1] || '') && h < 12) h += 12;
+  return h * 60 + mi;
+}
+
+function parse(text) {
+  const out = [];
+  text.split(/\r?\n/).forEach((raw, i) => {
+    let line = raw.trim();
+    if (!line || /^[-=*_]{3,}$/.test(line)) return;
+    const h = line.match(/^(#{1,6})\s*(.+)$/);
+    if (h) { out.push({ type: h[1].length <= 2 ? 'h2' : 'h3', text: h[2].replace(/\*\*/g, '') }); return; }
+    const bold = line.match(/^\*\*(.+)\*\*[:：]?$/);
+    if (bold) { out.push({ type: 'h3', text: bold[1] }); return; }
+    let isList = false;
+    const b = line.match(/^(?:[-*・•●◯○■□▪︎✅☐☑️]|\d+[.)．）]|\[[ xX]?\])\s*(.*)$/);
+    if (b) { line = b[1]; isList = true; }
+    const n = norm(line.replace(/^\*\*(.+?)\*\*/, '$1'));
+    const t = n.match(TIME_RE);
+    if (t && t[2] !== undefined) {
+      const timeStr = t[1].replace(/\s+/g, '').replace(/[~～\-–ー－]|から/, '〜');
+      const parts = timeStr.split('〜');
+      const start = toMin(parts[0]);
+      let end = parts[1] ? toMin(parts[1]) : null;
+      if (end != null && start != null && end < start && end < 12 * 60 && /午後/.test(parts[0])) end += 12 * 60;
+      out.push({ type: 'item', id: i, time: timeStr, start, end, text: t[2] || '' });
+    } else if (isList) {
+      out.push({ type: 'item', id: i, time: '', start: null, end: null, text: line });
+    } else {
+      out.push({ type: 'p', text: line });
+    }
+  });
+  return out;
+}
+
+function render() {
+  const db = load();
+  const rec = db[viewKey];
+  const isToday = viewKey === dayKey(new Date());
+  $('todayLbl').textContent = dayLabel(viewKey) + (isToday ? '' : '（前の日）');
+  const sheet = $('sheet');
+  if (!rec || !rec.text) {
+    parsed = [];
+    sheet.innerHTML = '<div class="empty"><div class="big">🗒️</div>まだ予定がありません。<br>Claude Duet でまとめてもらった予定をコピーして、<br>上の「📋 コピーした予定を貼る」を押してください。</div>';
+    $('meta').textContent = '';
+    $('next').classList.remove('show');
+    renderHist(db);
+    return;
+  }
+  parsed = parse(rec.text);
+  const done = rec.done || {};
+  const now = new Date(), nm = now.getHours() * 60 + now.getMinutes();
+  // 時間のある項目の終わり（書いてなければ次の項目の始まり）
+  const timed = parsed.filter(x => x.type === 'item' && x.start != null);
+  timed.forEach((x, k) => { x.until = x.end != null ? x.end : (timed[k+1] ? timed[k+1].start : x.start + 60); });
+  let html = '';
+  parsed.forEach(x => {
+    if (x.type === 'h2') html += '<h2>' + inline(x.text) + '</h2>';
+    else if (x.type === 'h3') html += '<h3>' + inline(x.text) + '</h3>';
+    else if (x.type === 'p') html += '<p>' + inline(x.text) + '</p>';
+    else {
+      let cls = 'item';
+      if (done[x.id]) cls += ' done';
+      else if (isToday && x.start != null) {
+        if (nm >= x.start && nm < x.until) cls += ' now';
+        else if (nm >= x.until) cls += ' past';
+      }
+      html += '<div class="' + cls + '" data-id="' + x.id + '"><div class="chk">' + (done[x.id] ? '✓' : '') + '</div>'
+        + (x.time ? '<div class="time">' + esc(x.time) + '</div>' : '')
+        + '<div class="text">' + inline(x.text) + '</div></div>';
+    }
+  });
+  sheet.innerHTML = html;
+  const items = parsed.filter(x => x.type === 'item');
+  const nDone = items.filter(x => done[x.id]).length;
+  const saved = new Date(rec.saved);
+  $('meta').textContent = (items.length ? 'すんだもの ' + nDone + ' / ' + items.length + '　' : '') + '貼った時間 ' + saved.getHours() + ':' + String(saved.getMinutes()).padStart(2, '0');
+  // つぎの予定
+  const nx = isToday ? timed.find(x => x.start > nm && !done[x.id]) : null;
+  if (nx) {
+    const left = nx.start - nm;
+    $('nextWhat').textContent = nx.time + '　' + nx.text.replace(/\*\*/g, '');
+    $('nextLeft').textContent = 'あと ' + (left >= 60 ? Math.floor(left / 60) + '時間' : '') + (left % 60 ? (left % 60) + '分' : '');
+    $('next').classList.add('show');
+  } else $('next').classList.remove('show');
+  renderHist(db);
+}
+
+function renderHist(db) {
+  const keys = Object.keys(db).filter(k => db[k] && db[k].text).sort().reverse();
+  $('hist').style.display = keys.length ? '' : 'none';
+  $('histList').innerHTML = keys.map(k => '<a href="#" data-k="' + k + '" class="' + (k === viewKey ? 'cur' : '') + '">' + dayLabel(k) + (k === dayKey(new Date()) ? '　今日' : '') + '</a>').join('');
+}
+
+function saveText(text) {
+  text = (text || '').trim();
+  if (!text) { toast('貼る文がありません'); return false; }
+  const db = load();
+  viewKey = dayKey(new Date());
+  db[viewKey] = { text, saved: Date.now(), done: {} };
+  // 30日より前は消す
+  const keys = Object.keys(db).sort();
+  while (keys.length > 30) delete db[keys.shift()];
+  store(db);
+  render();
+  toast('今日の予定にしました');
+  return true;
+}
+
+$('bPaste').onclick = async () => {
+  try {
+    const text = await navigator.clipboard.readText();
+    if (text && text.trim()) { saveText(text); window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+    toast('コピーした文がありません');
+  } catch (e) { /* 読めないときは手で貼る欄を出す */ }
+  openArea('');
+};
+function openArea(val) { $('ta').value = val; $('pasteArea').classList.add('show'); $('ta').focus(); }
+$('bHand').onclick = () => { const r = load()[viewKey]; openArea(r ? r.text : ''); };
+$('bCancel').onclick = () => $('pasteArea').classList.remove('show');
+$('bSave').onclick = () => { if (saveText($('ta').value)) $('pasteArea').classList.remove('show'); };
+$('bClear').onclick = () => {
+  const db = load();
+  if (!db[viewKey]) { toast('消す予定がありません'); return; }
+  if (!confirm(dayLabel(viewKey) + ' の予定を消しますか？')) return;
+  delete db[viewKey]; store(db); viewKey = dayKey(new Date()); render(); toast('消しました');
+};
+$('sheet').onclick = e => {
+  const it = e.target.closest('.item'); if (!it) return;
+  const db = load(); const rec = db[viewKey]; if (!rec) return;
+  rec.done = rec.done || {};
+  const id = it.dataset.id;
+  if (rec.done[id]) delete rec.done[id]; else rec.done[id] = 1;
+  store(db); render();
+};
+$('histList').onclick = e => {
+  const a = e.target.closest('a'); if (!a) return; e.preventDefault();
+  viewKey = a.dataset.k; render(); $('hist').open = false; window.scrollTo({ top: 0, behavior: 'smooth' });
+};
+
+// 時計と、日付が変わったときの切りかえ
+let lastDay = dayKey(new Date());
+function tickClock() {
+  const d = new Date();
+  $('clock').textContent = d.getHours() + ':' + String(d.getMinutes()).padStart(2, '0');
+  const k = dayKey(d);
+  if (k !== lastDay) { if (viewKey === lastDay) viewKey = k; lastDay = k; }
+  render();
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) tickClock(); });
+tickClock();
+setInterval(tickClock, 30000);
+
+// ホーム画面アイコン（canvas で描く：紺の地にメモ帳と時計、左上にオレンジのキャラクター）
+(function makeIcon() {
+  const c = document.createElement('canvas'); c.width = c.height = 512;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#14213d'; ctx.fillRect(0, 0, 512, 512);
+  // メモ帳
+  ctx.fillStyle = '#f4f1ea';
+  ctx.beginPath(); ctx.roundRect(120, 150, 280, 300, 24); ctx.fill();
+  ctx.fillStyle = '#d97757'; ctx.beginPath(); ctx.roundRect(120, 150, 280, 56, [24, 24, 0, 0]); ctx.fill();
+  // チェックの行
+  for (let i = 0; i < 3; i++) {
+    const y = 250 + i * 62;
+    ctx.strokeStyle = '#2a9d8f'; ctx.lineWidth = 6; ctx.strokeRect(150, y - 18, 34, 34);
+    if (i === 0) { ctx.beginPath(); ctx.moveTo(156, y); ctx.lineTo(166, y + 10); ctx.lineTo(180, y - 12); ctx.strokeStyle = '#2a9d8f'; ctx.lineWidth = 8; ctx.stroke(); }
+    ctx.fillStyle = '#c9c2b2'; ctx.fillRect(204, y - 6, 160 - i * 30, 12);
+  }
+  // 時計
+  ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(390, 150, 62, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#14213d'; ctx.lineWidth = 8; ctx.stroke();
+  ctx.lineCap = 'round'; ctx.lineWidth = 9;
+  ctx.beginPath(); ctx.moveTo(390, 150); ctx.lineTo(390, 112); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(390, 150); ctx.lineTo(416, 166); ctx.stroke();
+  // 左上に Claude Code のキャラクター
+  (function(){
+    var p=8, ox=52, oy=56;
+    var px=function(x,y,w,h,col){ctx.fillStyle=col;ctx.fillRect(ox+x*p,oy+y*p,w*p,h*p);};
+    var o='#d97757';
+    px(2,0,8,6,o); px(0,2,2,2,o); px(10,2,2,2,o);
+    px(2,6,1,2,o); px(4,6,1,2,o); px(7,6,1,2,o); px(9,6,1,2,o);
+    px(3,1,1,1,'#1a1612'); px(8,1,1,1,'#1a1612');
+  })();
+  const url = c.toDataURL('image/png');
+  $('appleIcon').href = url; $('favIcon').href = url;
+})();
+
+// Claude Code のキャラクター（右へ歩く → 端で立ち止まる → 振り向いて戻る）
+(function ccMascot() {
+  const svg = document.querySelector('.cc-mascot svg');
+  if (!svg) return;
+  const body = svg.querySelector('.cc-hop');
+  const armL = svg.querySelector('.cc-arm-l');
+  const armR = svg.querySelector('.cc-arm-r');
+  const legs = Array.from(svg.querySelectorAll('.cc-leg'));
+  const HALF = 12, STEP = 2, TICK = 220, IDLE_TICKS = 9;
+  let x = -HALF, dir = 1, mode = 'idle', t = 0;
+  const legUp = (i, up) => legs[i].setAttribute('height', up ? 1 : 2);
+  const armUp = (el, up) => el.setAttribute('y', up ? 1 : 2);
+  const bob = up => body.setAttribute('transform', up ? 'translate(0,-1)' : '');
+  const rest = () => { legs.forEach((_, i) => legUp(i, false)); armUp(armL, false); armUp(armR, false); bob(false); };
+  const draw = () => { svg.style.transform = `translateX(${x}px) scaleX(${dir})`; };
+  function tick() {
+    t++;
+    if (mode === 'walk') {
+      const ph = t % 2;
+      armUp(armL, false); armUp(armR, false);
+      legUp(0, ph === 0); legUp(2, ph === 0);
+      legUp(1, ph === 1); legUp(3, ph === 1);
+      bob(ph === 0);
+      x += STEP * dir;
+      if (x <= -HALF || x >= HALF) { x = Math.max(-HALF, Math.min(HALF, x)); mode = 'idle'; t = 0; rest(); }
+    } else {
+      const ph = t % 4;
+      armUp(armL, ph === 1); armUp(armR, ph === 3);
+      legUp(0, ph === 2); legUp(3, ph === 0);
+      bob(false);
+      if (t === Math.floor(IDLE_TICKS / 2)) dir = (x >= HALF) ? -1 : 1;
+      if (t >= IDLE_TICKS) { mode = 'walk'; t = 0; rest(); }
+    }
+    draw();
+  }
+  draw();
+  setInterval(tick, TICK);
+})();
+
+// GitHub のマーク：タップするとくるっと1回転
+(function ghMascot() {
+  const gh = document.querySelector('.gh-mascot');
+  if (!gh) return;
+  gh.addEventListener('pointerdown', function() { gh.classList.remove('spin'); void gh.offsetWidth; gh.classList.add('spin'); });
+  gh.addEventListener('animationend', function(e) { if (e.animationName === 'gh-spin') gh.classList.remove('spin'); });
+})();
+</script>
+<script>
+// =============================================================
+// キャラクターの自己紹介（cc-intro）
+//   左上の Claude Code（オレンジ）と GitHub のマークをタップすると、それぞれが1文字ずつ「ピッ」と鳴らしながら自己紹介する。
+//   公式ページは自己紹介の画面の「公式ページを見る」から開く
+// =============================================================
+(function ccIntro() {
+  const APP = '今日の予定';
+  const INTRO = {
+    cc: {
+      name: 'Claude Code（クロード・コード）',
+      link: 'https://claude.com/claude-code',
+      text: 'やあ！ ぼくは Claude Code。\nAnthropic が作った AI だよ。\n話しかけるだけで アプリを\n作ったり 直したり できるんだ。\nこの' + APP + 'も\nいっしょに作ったよ！'
+    },
+    gh: {
+      name: 'GitHub（ギットハブ）',
+      link: 'https://github.com/aaiuioo-maker/kyou-yotei',
+      text: 'ぼくは GitHub の オクトキャット。\nプログラムを しまっておく\n大きな本だな だよ。\n' + APP + 'は ここに置いてあって\nスマホからも 開けるんだ。'
+    }
+  };
+  const overlay = document.getElementById('ccIntro');
+  const box = overlay && overlay.querySelector('.ccx-box');
+  if (!box) return;
+  const msg = box.querySelector('.ccx-msg');
+  let full = '', pos = 0, timer = null, ac = null;
+
+  // 効果音（このアプリの音とは別に、自己紹介だけで使う）
+  function tone(freq, dur, vol) {
+    try {
+      if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)();
+      if (ac.state === 'suspended') ac.resume();
+      const o = ac.createOscillator(), g = ac.createGain();
+      o.connect(g); g.connect(ac.destination);
+      o.type = 'square'; o.frequency.setValueAtTime(freq, ac.currentTime);
+      g.gain.setValueAtTime(vol, ac.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + dur);
+      o.start(); o.stop(ac.currentTime + dur + 0.02);
+    } catch (e) {}
+  }
+  const blip = () => tone(1100, 0.03, 0.045);
+
+  function open(who) {
+    const d = INTRO[who];
+    box.dataset.who = who;
+    box.querySelector('.ccx-name').textContent = d.name;
+    box.querySelector('.ccx-link').href = d.link;
+    // 自己紹介の大きい絵が空のとき（左右に歩く版など）は、左上のキャラクターの絵を写して出す
+    const big = box.querySelector('.ccx-pic-cc svg');
+    if (who === 'cc' && !big.innerHTML.trim()) {
+      const src = document.querySelector('.cc-mascot svg');
+      if (src) { big.setAttribute('viewBox', src.getAttribute('viewBox')); big.innerHTML = src.innerHTML; }
+    }
+    full = d.text; pos = 0; msg.textContent = '';
+    overlay.classList.add('show');
+    tone(1200, 0.05, 0.04);
+    clearTimeout(timer); timer = setTimeout(type, 300);
+  }
+  function type() {
+    if (pos >= full.length) return;
+    pos++; msg.textContent = full.slice(0, pos);
+    const c = full.charAt(pos - 1);
+    if (c !== ' ' && c !== '\n' && c !== '…') blip();
+    timer = setTimeout(type, c === '\n' ? 300 : 45);
+  }
+  // 文字の途中でタップしたら、残りを一気に出す
+  msg.addEventListener('click', () => { clearTimeout(timer); pos = full.length; msg.textContent = full; });
+  function close() { clearTimeout(timer); overlay.classList.remove('show'); tone(440, 0.08, 0.04); }
+  box.querySelector('.ccx-close').addEventListener('click', close);
+  overlay.addEventListener('click', e => { if (e.target === overlay) close(); });
+
+  document.querySelectorAll('.cc-mascot').forEach(el => {
+    if (el.closest('#ccIntro')) return;
+    el.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); open('cc'); });
+  });
+  // GitHub のマークは、くるっと1回転してから自己紹介
+  document.querySelectorAll('.gh-mascot').forEach(el => {
+    if (el.closest('#ccIntro')) return;
+    el.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); setTimeout(() => open('gh'), 450); });
+  });
+})();
+</script>
+
+</body>
+</html>

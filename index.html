@@ -75,10 +75,23 @@ textarea { width: 100%; min-height: 180px; font: inherit; font-size: 16px; borde
 .meta { font-size: 12px; color: var(--sub); text-align: right; margin-top: 8px; }
 
 /* 前の日 */
-.hist { margin-top: 18px; }
-.hist summary { font-weight: 700; color: var(--head); cursor: pointer; padding: 6px 0; }
-.hist a { display: block; padding: 9px 10px; background: #fff; border-radius: 10px; margin: 6px 0; color: var(--head); text-decoration: none; border: 1px solid var(--line); }
-.hist a.cur { border-color: var(--accent); font-weight: 700; }
+/* メモ（貼るたびに1つずつ足す。新しいものが上） */
+.memo { margin-bottom: 12px; }
+.memo summary { list-style: none; cursor: pointer; background: #fff; border: 1.5px solid var(--line); border-radius: 14px; padding: 10px 14px; display: flex; flex-direction: column; gap: 2px; }
+.memo summary::-webkit-details-marker { display: none; }
+.memo summary { position: relative; padding-right: 32px; }
+.memo summary::before { content: "▶"; position: absolute; right: 14px; top: 12px; font-size: 12px; color: var(--sub); }
+.memo[open] summary::before { content: "▼"; }
+.memo[open] summary { border-radius: 14px 14px 0 0; border-bottom: none; }
+.memo[open] summary .m-title { display: none; }
+.m-when { font-size: 13px; font-weight: 700; color: var(--head); }
+.m-new { background: var(--accent); color: #fff; font-size: 11px; padding: 1px 7px; border-radius: 8px; margin-left: 4px; }
+.m-title { font-size: 14px; color: var(--sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.memo .sheet { border-radius: 0; border-top: 1px dashed var(--line); border-bottom: none; }
+.m-foot { display: flex; align-items: center; gap: 6px; background: #fff; border: 1.5px solid var(--line); border-top: none; border-radius: 0 0 14px 14px; padding: 6px 10px 10px; flex-wrap: wrap; }
+.m-foot .meta { flex: 1; text-align: left; margin: 0; }
+.m-btn { font-size: 13px; padding: 7px 10px; border-radius: 9px; background: #f4f1ea; color: var(--head); }
+.m-btn.del { color: #b23a3a; }
 .toast { position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); transform: translateX(-50%);
   background: rgba(20,33,61,.92); color: #fff; padding: 10px 18px; border-radius: 20px; font-size: 14px; opacity: 0; transition: opacity .25s; pointer-events: none; }
 .toast.show { opacity: 1; }
@@ -247,51 +260,63 @@ textarea { width: 100%; min-height: 180px; font: inherit; font-size: 16px; borde
 
 <main>
   <div class="btns">
-    <button class="b-paste" id="bPaste">📋 コピーした予定を貼る</button>
-    <button class="b-sub" id="bHand">✏️ 手で貼る・直す</button>
-    <button class="b-sub" id="bClear">🗑 消す</button>
+    <button class="b-paste" id="bPaste">📋 コピーしたものを貼る</button>
+    <button class="b-sub" id="bHand">✏️ 手で書く・貼る</button>
   </div>
 
   <div class="paste-area" id="pasteArea">
-    <p>Claude Duet でまとめてもらった予定を、ここに貼りつけてください（長押し →「ペースト」）。</p>
+    <p id="paHint">貼りたい文を、ここに貼りつけてください（長押し →「ペースト」）。前のメモは消えずに残ります。</p>
     <textarea id="ta" placeholder="例：
-## 12月21日（日）の予定
+## 12月21日（月）の予定
 - 9:00〜10:00 年賀状を書く
 - 13:30 郵便局
 - 18:00 夕ごはん
 メモ：LINE の返事をする"></textarea>
     <div class="btns">
-      <button class="b-ok" id="bSave">✅ これで見る</button>
+      <button class="b-ok" id="bSave">✅ メモにする</button>
       <button class="b-sub" id="bCancel">やめる</button>
     </div>
   </div>
 
   <div class="next" id="next"><div class="lbl">つぎの予定</div><div class="what" id="nextWhat"></div><div class="left" id="nextLeft"></div></div>
 
-  <div class="sheet" id="sheet"></div>
-  <div class="meta" id="meta"></div>
-
-  <details class="hist" id="hist"><summary>📅 前の日の予定</summary><div id="histList"></div></details>
+  <div id="memos"></div>
 </main>
 <div class="toast" id="toast"></div>
 
 <script>
 // =============================================================
-// 今日の予定：Claude Duet にまとめてもらった予定を貼って見るアプリ
-//   日ごとに端末（localStorage）へ保存。時間のある行は時刻つきの行にして、
+// 今日の予定：Claude Duet にまとめてもらった予定などを貼って、メモ帳のように見るアプリ
+//   貼るたびに新しいメモとして足す（前のメモは上書きしない）。新しいものが上。
+//   端末（localStorage）に保存。時間のある行は時刻つきの行にして、今日貼ったメモでは
 //   いまの予定・すんだ予定・つぎの予定がひと目でわかるようにする。行をタップでチェック。
 // =============================================================
-const KEY = 'kyouYotei.v1';
+const KEY = 'kyouYotei.memos';
+const OLD_KEY = 'kyouYotei.v1';
 const $ = id => document.getElementById(id);
 const WEEK = ['日','月','火','水','木','金','土'];
 
 function dayKey(d) { return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); }
-function dayLabel(k) { const [y,m,d] = k.split('-').map(Number); const dt = new Date(y, m-1, d); return m + '月' + d + '日（' + WEEK[dt.getDay()] + '）'; }
-function load() { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } }
-function store(db) { localStorage.setItem(KEY, JSON.stringify(db)); }
+function whenLabel(ms) { const d = new Date(ms); return (d.getMonth()+1) + '月' + d.getDate() + '日（' + WEEK[d.getDay()] + '）' + d.getHours() + ':' + String(d.getMinutes()).padStart(2,'0'); }
+function load() {
+  let memos;
+  try { memos = JSON.parse(localStorage.getItem(KEY)); } catch (e) {}
+  if (!Array.isArray(memos)) {
+    memos = [];
+    // 前の形（日ごとに1つ）で保存したものがあれば、メモに移す
+    try {
+      const old = JSON.parse(localStorage.getItem(OLD_KEY)) || {};
+      Object.keys(old).sort().forEach(k => { const r = old[k]; if (r && r.text) memos.push({ id: r.saved || Date.now(), text: r.text, saved: r.saved || Date.now(), done: r.done || {} }); });
+    } catch (e) {}
+    memos.sort((a, b) => b.saved - a.saved);
+    store(memos);
+  }
+  return memos;
+}
+function store(memos) { localStorage.setItem(KEY, JSON.stringify(memos)); }
 
-let viewKey = dayKey(new Date());   // 見ている日
-let parsed = [];                    // 今の表示の行
+let editId = null;   // 直しているメモ（null なら新しいメモ）
+const openIds = new Set();   // 開いている古いメモ
 
 function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('show'), 1800); }
 function esc(s) { return s.replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
@@ -340,24 +365,10 @@ function parse(text) {
   return out;
 }
 
-function render() {
-  const db = load();
-  const rec = db[viewKey];
-  const isToday = viewKey === dayKey(new Date());
-  $('todayLbl').textContent = dayLabel(viewKey) + (isToday ? '' : '（前の日）');
-  const sheet = $('sheet');
-  if (!rec || !rec.text) {
-    parsed = [];
-    sheet.innerHTML = '<div class="empty"><div class="big">🗒️</div>まだ予定がありません。<br>Claude Duet でまとめてもらった予定をコピーして、<br>上の「📋 コピーした予定を貼る」を押してください。</div>';
-    $('meta').textContent = '';
-    $('next').classList.remove('show');
-    renderHist(db);
-    return;
-  }
-  parsed = parse(rec.text);
-  const done = rec.done || {};
-  const now = new Date(), nm = now.getHours() * 60 + now.getMinutes();
-  // 時間のある項目の終わり（書いてなければ次の項目の始まり）
+// 1つのメモの中身を HTML にする。今日貼ったメモなら、いまの予定などに色を付ける
+function memoHtml(m, isToday, nm) {
+  const parsed = parse(m.text);
+  const done = m.done || {};
   const timed = parsed.filter(x => x.type === 'item' && x.start != null);
   timed.forEach((x, k) => { x.until = x.end != null ? x.end : (timed[k+1] ? timed[k+1].start : x.start + 60); });
   let html = '';
@@ -372,86 +383,126 @@ function render() {
         if (nm >= x.start && nm < x.until) cls += ' now';
         else if (nm >= x.until) cls += ' past';
       }
-      html += '<div class="' + cls + '" data-id="' + x.id + '"><div class="chk">' + (done[x.id] ? '✓' : '') + '</div>'
+      html += '<div class="' + cls + '" data-line="' + x.id + '"><div class="chk">' + (done[x.id] ? '✓' : '') + '</div>'
         + (x.time ? '<div class="time">' + esc(x.time) + '</div>' : '')
         + '<div class="text">' + inline(x.text) + '</div></div>';
     }
   });
-  sheet.innerHTML = html;
   const items = parsed.filter(x => x.type === 'item');
   const nDone = items.filter(x => done[x.id]).length;
-  const saved = new Date(rec.saved);
-  $('meta').textContent = (items.length ? 'すんだもの ' + nDone + ' / ' + items.length + '　' : '') + '貼った時間 ' + saved.getHours() + ':' + String(saved.getMinutes()).padStart(2, '0');
-  // つぎの予定
-  const nx = isToday ? timed.find(x => x.start > nm && !done[x.id]) : null;
-  if (nx) {
-    const left = nx.start - nm;
-    $('nextWhat').textContent = nx.time + '　' + nx.text.replace(/\*\*/g, '');
+  return { html, timed, count: items.length ? 'すんだもの ' + nDone + ' / ' + items.length : '' };
+}
+
+function firstLine(text) {
+  const l = text.split(/\r?\n/).map(s => s.replace(/^[#\-*・\s]+/, '').replace(/\*\*/g, '').trim()).find(s => s);
+  return l || '（空のメモ）';
+}
+
+function render() {
+  const memos = load();
+  const now = new Date(), nm = now.getHours() * 60 + now.getMinutes(), today = dayKey(now);
+  $('todayLbl').textContent = (now.getMonth()+1) + '月' + now.getDate() + '日（' + WEEK[now.getDay()] + '）' + (memos.length ? '　メモ ' + memos.length + '件' : '');
+  const box = $('memos');
+  if (!memos.length) {
+    box.innerHTML = '<div class="sheet"><div class="empty"><div class="big">🗒️</div>まだメモがありません。<br>Claude Duet でまとめてもらった予定などをコピーして、<br>上の「📋 コピーしたものを貼る」を押してください。<br>貼るたびに新しいメモが足されます。</div></div>';
+    $('next').classList.remove('show');
+    return;
+  }
+  let html = '', next = null;
+  memos.forEach((m, i) => {
+    const isToday = dayKey(new Date(m.saved)) === today;
+    const r = memoHtml(m, isToday, nm);
+    if (isToday) r.timed.forEach(x => { if (x.start > nm && !(m.done || {})[x.id] && (!next || x.start < next.start)) next = x; });
+    const open = i === 0 || openIds.has(m.id);
+    html += '<details class="memo' + (isToday ? ' today' : '') + '" data-id="' + m.id + '"' + (open ? ' open' : '') + '>'
+      + '<summary><span class="m-when">' + whenLabel(m.saved) + (isToday ? ' <span class="m-new">今日</span>' : '') + '</span>'
+      + '<span class="m-title">' + esc(firstLine(m.text)) + '</span></summary>'
+      + '<div class="sheet">' + r.html + '</div>'
+      + '<div class="m-foot"><span class="meta">' + r.count + '</span>'
+      + '<button class="m-btn" data-act="edit">✏️ 直す</button><button class="m-btn" data-act="copy">📄 コピー</button><button class="m-btn del" data-act="del">🗑 消す</button></div>'
+      + '</details>';
+  });
+  box.innerHTML = html;
+  if (next) {
+    const left = next.start - nm;
+    $('nextWhat').textContent = next.time + '　' + next.text.replace(/\*\*/g, '');
     $('nextLeft').textContent = 'あと ' + (left >= 60 ? Math.floor(left / 60) + '時間' : '') + (left % 60 ? (left % 60) + '分' : '');
     $('next').classList.add('show');
   } else $('next').classList.remove('show');
-  renderHist(db);
 }
 
-function renderHist(db) {
-  const keys = Object.keys(db).filter(k => db[k] && db[k].text).sort().reverse();
-  $('hist').style.display = keys.length ? '' : 'none';
-  $('histList').innerHTML = keys.map(k => '<a href="#" data-k="' + k + '" class="' + (k === viewKey ? 'cur' : '') + '">' + dayLabel(k) + (k === dayKey(new Date()) ? '　今日' : '') + '</a>').join('');
-}
-
+// 新しいメモを足す（前のメモはそのまま残す）。editId があればそのメモを直す
 function saveText(text) {
   text = (text || '').trim();
   if (!text) { toast('貼る文がありません'); return false; }
-  const db = load();
-  viewKey = dayKey(new Date());
-  db[viewKey] = { text, saved: Date.now(), done: {} };
-  // 30日より前は消す
-  const keys = Object.keys(db).sort();
-  while (keys.length > 30) delete db[keys.shift()];
-  store(db);
+  const memos = load();
+  if (editId != null) {
+    const m = memos.find(x => x.id === editId);
+    if (m) { if (m.text !== text) { m.text = text; m.done = {}; } store(memos); render(); toast('直しました'); return true; }
+  }
+  if (memos[0] && memos[0].text === text) { toast('同じメモがもうあります'); return true; }
+  memos.unshift({ id: Date.now(), text, saved: Date.now(), done: {} });
+  store(memos);
   render();
-  toast('今日の予定にしました');
+  toast('新しいメモを足しました');
   return true;
+}
+
+function openArea(val, id) {
+  editId = id == null ? null : id;
+  $('paHint').textContent = editId == null
+    ? '貼りたい文を、ここに貼りつけてください（長押し →「ペースト」）。前のメモは消えずに残ります。'
+    : 'このメモを直します。直したら「✅ 直す」を押してください。';
+  $('bSave').textContent = editId == null ? '✅ メモにする' : '✅ 直す';
+  $('ta').value = val; $('pasteArea').classList.add('show'); $('ta').focus();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
 $('bPaste').onclick = async () => {
   try {
     const text = await navigator.clipboard.readText();
-    if (text && text.trim()) { saveText(text); window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+    if (text && text.trim()) { editId = null; saveText(text); window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
     toast('コピーした文がありません');
   } catch (e) { /* 読めないときは手で貼る欄を出す */ }
   openArea('');
 };
-function openArea(val) { $('ta').value = val; $('pasteArea').classList.add('show'); $('ta').focus(); }
-$('bHand').onclick = () => { const r = load()[viewKey]; openArea(r ? r.text : ''); };
-$('bCancel').onclick = () => $('pasteArea').classList.remove('show');
-$('bSave').onclick = () => { if (saveText($('ta').value)) $('pasteArea').classList.remove('show'); };
-$('bClear').onclick = () => {
-  const db = load();
-  if (!db[viewKey]) { toast('消す予定がありません'); return; }
-  if (!confirm(dayLabel(viewKey) + ' の予定を消しますか？')) return;
-  delete db[viewKey]; store(db); viewKey = dayKey(new Date()); render(); toast('消しました');
-};
-$('sheet').onclick = e => {
+$('bHand').onclick = () => openArea('');
+$('bCancel').onclick = () => { $('pasteArea').classList.remove('show'); editId = null; };
+$('bSave').onclick = () => { if (saveText($('ta').value)) { $('pasteArea').classList.remove('show'); editId = null; } };
+
+$('memos').addEventListener('toggle', e => {
+  const d = e.target; if (!d.classList || !d.classList.contains('memo')) return;
+  const id = +d.dataset.id;
+  if (d.open) openIds.add(id); else openIds.delete(id);
+}, true);
+$('memos').onclick = async e => {
+  const memoEl = e.target.closest('.memo'); if (!memoEl) return;
+  const id = +memoEl.dataset.id;
+  const memos = load(); const m = memos.find(x => x.id === id); if (!m) return;
+  const btn = e.target.closest('.m-btn');
+  if (btn) {
+    const act = btn.dataset.act;
+    if (act === 'edit') openArea(m.text, id);
+    else if (act === 'copy') {
+      try { await navigator.clipboard.writeText(m.text); toast('コピーしました'); } catch (err) { toast('コピーできませんでした'); }
+    } else if (act === 'del') {
+      if (!confirm(whenLabel(m.saved) + ' のメモを消しますか？\n「' + firstLine(m.text) + '」')) return;
+      store(memos.filter(x => x.id !== id)); openIds.delete(id); render(); toast('消しました');
+    }
+    return;
+  }
   const it = e.target.closest('.item'); if (!it) return;
-  const db = load(); const rec = db[viewKey]; if (!rec) return;
-  rec.done = rec.done || {};
-  const id = it.dataset.id;
-  if (rec.done[id]) delete rec.done[id]; else rec.done[id] = 1;
-  store(db); render();
-};
-$('histList').onclick = e => {
-  const a = e.target.closest('a'); if (!a) return; e.preventDefault();
-  viewKey = a.dataset.k; render(); $('hist').open = false; window.scrollTo({ top: 0, behavior: 'smooth' });
+  m.done = m.done || {};
+  const line = it.dataset.line;
+  if (m.done[line]) delete m.done[line]; else m.done[line] = 1;
+  openIds.add(id);
+  store(memos); render();
 };
 
-// 時計と、日付が変わったときの切りかえ
-let lastDay = dayKey(new Date());
+// 時計（30秒ごとに、いまの予定の色も直す）
 function tickClock() {
   const d = new Date();
   $('clock').textContent = d.getHours() + ':' + String(d.getMinutes()).padStart(2, '0');
-  const k = dayKey(d);
-  if (k !== lastDay) { if (viewKey === lastDay) viewKey = k; lastDay = k; }
   render();
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) tickClock(); });

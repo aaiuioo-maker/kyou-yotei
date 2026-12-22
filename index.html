@@ -67,7 +67,7 @@ textarea { width: 100%; min-height: 180px; font: inherit; font-size: 16px; borde
 .item.now { background: #e6f5f3; border-radius: 10px; border-bottom-color: transparent; }
 .item.now .time { color: var(--now); }
 .item.now .text::after { content: "  ◀ いまここ"; color: var(--now); font-size: 12px; font-weight: 700; }
-.item.past .time, .item.past .text { color: #999; }
+.item.past .time, .item.past .text { color: var(--ink); }
 .item.done .chk { background: var(--now); border-color: var(--now); }
 .item.done .text, .item.done .time { color: var(--done); text-decoration: line-through; }
 .empty { text-align: center; color: var(--sub); padding: 30px 10px; line-height: 1.8; }
@@ -86,6 +86,10 @@ textarea { width: 100%; min-height: 180px; font: inherit; font-size: 16px; borde
 .memo[open] summary .m-title { display: none; }
 .m-when { font-size: 13px; font-weight: 700; color: var(--head); }
 .m-new { background: var(--accent); color: #fff; font-size: 11px; padding: 1px 7px; border-radius: 8px; margin-left: 4px; }
+.m-move { position: absolute; right: 36px; top: 50%; transform: translateY(-50%); display: flex; gap: 6px; }
+.m-move .m-btn { width: 38px; height: 36px; padding: 0; font-size: 14px; }
+.m-move .m-btn:disabled { opacity: .3; cursor: default; }
+.memo.can-move summary { padding-right: 126px; min-height: 58px; justify-content: center; }
 .m-title { font-size: 14px; color: var(--sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .memo .sheet { border-radius: 0; border-top: 1px dashed var(--line); border-bottom: none; }
 .m-foot { display: flex; align-items: center; gap: 6px; background: #fff; border: 1.5px solid var(--line); border-top: none; border-radius: 0 0 14px 14px; padding: 6px 10px 10px; flex-wrap: wrap; }
@@ -321,7 +325,7 @@ textarea { width: 100%; min-height: 180px; font: inherit; font-size: 16px; borde
 <script>
 // =============================================================
 // 今日の予定：Claude Duet にまとめてもらった予定などを貼って、メモ帳のように見るアプリ
-//   貼るたびに新しいメモとして足す（前のメモは上書きしない）。新しいものが上。
+//   貼るたびに新しいメモとして足す（前のメモは上書きしない）。新しいものが上（▲▼ で順番を変えられる）。
 //   端末（localStorage）に保存。時間のある行は時刻つきの行にして、今日貼ったメモでは
 //   いまの予定・すんだ予定・つぎの予定がひと目でわかるようにする。行をタップでチェック。
 // =============================================================
@@ -483,16 +487,20 @@ function render() {
     return;
   }
   let html = '', next = null;
+  const newest = newestMemo(memos);
   memos.forEach((m, i) => {
     const isToday = dayKey(new Date(m.saved)) === today;
     const r = memoHtml(m, isToday, nm);
     if (isToday) r.timed.forEach(x => { if (x.start > nm && !(m.done || {})[x.id] && (!next || x.start < next.start)) next = x; });
-    const open = i === 0 || openIds.has(m.id);
+    const open = m === newest || openIds.has(m.id);
     const ph = m.photos || [];
     const phHtml = ph.length ? '<div class="m-photos' + (ph.length === 1 ? ' one' : '') + '">' + ph.map(p => '<img data-photo="' + p + '"' + (photoUrl.has(p) ? ' src="' + photoUrl.get(p) + '"' : '') + ' alt="写真">').join('') + '</div>' : '';
-    html += '<details class="memo' + (isToday ? ' today' : '') + '" data-id="' + m.id + '"' + (open ? ' open' : '') + '>'
+    html += '<details class="memo' + (isToday ? ' today' : '') + (memos.length > 1 ? ' can-move' : '') + '" data-id="' + m.id + '"' + (open ? ' open' : '') + '>'
       + '<summary><span class="m-when">' + whenLabel(m.saved) + (isToday ? ' <span class="m-new">今日</span>' : '') + '</span>'
-      + '<span class="m-title">' + esc(memoTitle(m)) + '</span></summary>'
+      + '<span class="m-title">' + esc(memoTitle(m)) + '</span>'
+      + (memos.length > 1 ? '<span class="m-move"><button class="m-btn" data-act="up" aria-label="上へ"' + (i === 0 ? ' disabled' : '') + '>▲</button>'
+        + '<button class="m-btn" data-act="down" aria-label="下へ"' + (i === memos.length - 1 ? ' disabled' : '') + '>▼</button></span>' : '')
+      + '</summary>'
       + '<div class="sheet">' + r.html + phHtml + '</div>'
       + '<div class="m-foot"><span class="meta">' + r.count + '</span>'
       + '<button class="m-btn" data-act="edit">✏️ 直す</button>'
@@ -508,6 +516,18 @@ function render() {
     $('nextLeft').textContent = 'あと ' + (left >= 60 ? Math.floor(left / 60) + '時間' : '') + (left % 60 ? (left % 60) + '分' : '');
     $('next').classList.add('show');
   } else $('next').classList.remove('show');
+}
+// いちばん新しく貼ったメモ（順番を変えても、これは開いておく）
+function newestMemo(memos) { return memos.reduce((a, b) => (!a || b.saved > a.saved ? b : a), null); }
+// メモを1つ上か下に動かす。動かしたメモが画面の同じ所に残るようにする
+function moveMemo(id, step) {
+  const memos = load(), i = memos.findIndex(x => x.id === id), j = i + step;
+  if (i < 0 || j < 0 || j >= memos.length) return;
+  const top = () => document.querySelector('.memo[data-id="' + id + '"]').getBoundingClientRect().top;
+  const before = top();
+  [memos[i], memos[j]] = [memos[j], memos[i]];
+  store(memos); render();
+  window.scrollBy(0, top() - before);
 }
 function memoTitle(m) {
   const n = (m.photos || []).length;
@@ -550,7 +570,8 @@ async function saveMemo(text, photos) {
       store(memos); render(); toast('直しました'); return true;
     }
   }
-  if (!ids.length && memos[0] && memos[0].text === text && !(memos[0].photos || []).length) { toast('同じメモがもうあります'); return true; }
+  const last = newestMemo(memos);
+  if (!ids.length && last && last.text === text && !(last.photos || []).length) { toast('同じメモがもうあります'); return true; }
   memos.unshift({ id: Date.now(), text, photos: ids, saved: Date.now(), done: {} });
   store(memos);
   render();
@@ -658,6 +679,12 @@ $('memos').onclick = async e => {
   const id = +memoEl.dataset.id;
   const pim = e.target.closest('img[data-photo]');
   if (pim) { openViewer(pim.dataset.photo); return; }
+  if (e.target.closest('.m-move')) {   // ▲▼：メモを開いたり閉じたりせずに動かす
+    e.preventDefault();
+    const mv = e.target.closest('.m-btn');
+    if (mv && !mv.disabled) moveMemo(id, mv.dataset.act === 'up' ? -1 : 1);
+    return;
+  }
   const memos = load(); const m = memos.find(x => x.id === id); if (!m) return;
   const btn = e.target.closest('.m-btn');
   if (btn) {

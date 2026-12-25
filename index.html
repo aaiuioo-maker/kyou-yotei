@@ -84,18 +84,36 @@ textarea { width: 100%; min-height: 180px; font: inherit; font-size: 16px; borde
 .memo[open] summary::before { content: "▼"; }
 .memo[open] summary { border-radius: 14px 14px 0 0; border-bottom: none; }
 .memo[open] summary .m-title { display: none; }
-.m-when { font-size: 13px; font-weight: 700; color: var(--head); }
-.m-new { background: var(--accent); color: #fff; font-size: 11px; padding: 1px 7px; border-radius: 8px; margin-left: 4px; }
+.m-when { font-size: 13px; letter-spacing: -.02em; font-weight: 700; color: var(--head); }
+.m-new { display: inline-block; white-space: nowrap; background: var(--accent); color: #fff; font-size: 11px; padding: 1px 5px; border-radius: 8px; margin-left: 0; }
 .m-move { position: absolute; right: 36px; top: 50%; transform: translateY(-50%); display: flex; gap: 6px; }
 .m-move .m-btn { width: 38px; height: 36px; padding: 0; font-size: 14px; }
 .m-move .m-btn:disabled { opacity: .3; cursor: default; }
-.memo.can-move summary { padding-right: 126px; min-height: 58px; justify-content: center; }
+.memo.can-move summary { padding-right: 122px; min-height: 58px; justify-content: center; }
 .m-title { font-size: 14px; color: var(--sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .memo .sheet { border-radius: 0; border-top: 1px dashed var(--line); border-bottom: none; }
 .m-foot { display: flex; align-items: center; gap: 6px; background: #fff; border: 1.5px solid var(--line); border-top: none; border-radius: 0 0 14px 14px; padding: 6px 10px 10px; flex-wrap: wrap; }
-.m-foot .meta { flex: 1; text-align: left; margin: 0; }
+.m-foot .meta { flex: 1 1 auto; white-space: nowrap; text-align: left; margin: 0; }
+.m-foot .to-fin { order: -1; flex: 1 1 100%; padding: 10px; }
 .m-btn { font-size: 13px; padding: 7px 10px; border-radius: 9px; background: #f4f1ea; color: var(--head); }
 .m-btn.del { color: #b23a3a; }
+/* 終わったチェックと終了フォルダー */
+.memo summary { padding-left: 58px; min-height: 58px; justify-content: center; }
+.m-fin { position: absolute; left: 6px; top: 50%; transform: translateY(-50%); width: 46px; height: 50px; padding: 0; background: none; color: var(--sub);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 10px; }
+.m-fin:active { transform: translateY(-50%) scale(.95); }
+.m-fin .chk { margin: 0; }
+.memo.fin .m-fin .chk { background: var(--now); border-color: var(--now); }
+.memo.fin .m-when, .memo.fin .m-title { color: var(--sub); }
+.memo.fin .item { cursor: default; }
+.m-btn.to-fin { background: #e6f5f3; color: #1d7268; }
+.fin-box { margin-top: 22px; }
+.fin-box > summary { list-style: none; cursor: pointer; background: var(--head); color: #fff; border-radius: 14px; padding: 14px; font-weight: 700; display: flex; align-items: center; }
+.fin-box > summary::-webkit-details-marker { display: none; }
+.fin-box > summary::after { content: "▶"; margin-left: auto; font-size: 12px; }
+.fin-box[open] > summary::after { content: "▼"; }
+.fin-box .memo { margin: 10px 0 0; }
+.fin-hint { font-size: 13px; color: var(--sub); margin: 10px 4px 0; line-height: 1.6; }
 /* 写真 */
 .m-photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; margin: 10px 0 4px; }
 .m-photos img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 10px; background: #eee; cursor: zoom-in; display: block; }
@@ -328,6 +346,8 @@ textarea { width: 100%; min-height: 180px; font: inherit; font-size: 16px; borde
 //   貼るたびに新しいメモとして足す（前のメモは上書きしない）。新しいものが上（▲▼ で順番を変えられる）。
 //   端末（localStorage）に保存。時間のある行は時刻つきの行にして、今日貼ったメモでは
 //   いまの予定・すんだ予定・つぎの予定がひと目でわかるようにする。行をタップでチェック。
+//   メモの左の □ をチェックすると「終了フォルダー」に入る（m.fin に入れた時刻）。もう一度押すともどる。
+//   「消す」は終了フォルダーには入れず、文も写真も端末から完全に消す。
 // =============================================================
 const KEY = 'kyouYotei.memos';
 const OLD_KEY = 'kyouYotei.v1';
@@ -355,6 +375,7 @@ function store(memos) { localStorage.setItem(KEY, JSON.stringify(memos)); }
 
 let editId = null;   // 直しているメモ（null なら新しいメモ）
 const openIds = new Set();   // 開いている古いメモ
+let finOpen = false;         // 終了フォルダーを開いているか
 
 function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('show'), 1800); }
 function esc(s) { return s.replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
@@ -428,7 +449,7 @@ function memoHtml(m, isToday, nm) {
   });
   const items = parsed.filter(x => x.type === 'item');
   const nDone = items.filter(x => done[x.id]).length;
-  return { html, timed, count: items.length ? 'すんだもの ' + nDone + ' / ' + items.length : '' };
+  return { html, timed, nDone, count: items.length ? 'すんだもの ' + nDone + ' / ' + items.length : '' };
 }
 
 function firstLine(text) {
@@ -479,35 +500,43 @@ function fillPhotos(root) {
 function render() {
   const memos = load();
   const now = new Date(), nm = now.getHours() * 60 + now.getMinutes(), today = dayKey(now);
-  $('todayLbl').textContent = (now.getMonth()+1) + '月' + now.getDate() + '日（' + WEEK[now.getDay()] + '）' + (memos.length ? '　メモ ' + memos.length + '件' : '');
+  $('todayLbl').textContent = (now.getMonth()+1) + '月' + now.getDate() + '日（' + WEEK[now.getDay()] + '）' + (memos.length ? '　メモ ' + memos.filter(m => !m.fin).length + '件' : '');
   const box = $('memos');
   if (!memos.length) {
     box.innerHTML = '<div class="sheet"><div class="empty"><div class="big">🗒️</div>まだメモがありません。<br>Claude Duet でまとめてもらった予定などをコピーして、<br>上の「📋 コピーしたものを貼る」を押してください。<br>写真は「🖼 写真を貼る」から入れられます。<br>貼るたびに新しいメモが足されます。</div></div>';
     $('next').classList.remove('show');
     return;
   }
-  let html = '', next = null;
-  const newest = newestMemo(memos);
-  memos.forEach((m, i) => {
-    const isToday = dayKey(new Date(m.saved)) === today;
+  let next = null;
+  const active = memos.filter(m => !m.fin), fins = memos.filter(m => m.fin).sort((a, b) => b.fin - a.fin);
+  const newest = newestMemo(active);
+  const memoBox = (m, i) => {
+    const fin = !!m.fin, move = !fin && active.length > 1;
+    const isToday = !fin && dayKey(new Date(m.saved)) === today;
     const r = memoHtml(m, isToday, nm);
     if (isToday) r.timed.forEach(x => { if (x.start > nm && !(m.done || {})[x.id] && (!next || x.start < next.start)) next = x; });
     const open = m === newest || openIds.has(m.id);
     const ph = m.photos || [];
     const phHtml = ph.length ? '<div class="m-photos' + (ph.length === 1 ? ' one' : '') + '">' + ph.map(p => '<img data-photo="' + p + '"' + (photoUrl.has(p) ? ' src="' + photoUrl.get(p) + '"' : '') + ' alt="写真">').join('') + '</div>' : '';
-    html += '<details class="memo' + (isToday ? ' today' : '') + (memos.length > 1 ? ' can-move' : '') + '" data-id="' + m.id + '"' + (open ? ' open' : '') + '>'
-      + '<summary><span class="m-when">' + whenLabel(m.saved) + (isToday ? ' <span class="m-new">今日</span>' : '') + '</span>'
+    return '<details class="memo' + (fin ? ' fin' : '') + (isToday ? ' today' : '') + (move ? ' can-move' : '') + '" data-id="' + m.id + '"' + (open ? ' open' : '') + '>'
+      + '<summary><button class="m-fin" aria-label="' + (fin ? '終了フォルダーからもどす' : '終わったので終了フォルダーに入れる') + '"><span class="chk">' + (fin ? '✓' : '') + '</span>' + (fin ? 'もどす' : '終わった') + '</button>'
+      + '<span class="m-when">' + whenLabel(m.saved) + (isToday ? ' <span class="m-new">今日</span>' : '') + '</span>'
       + '<span class="m-title">' + esc(memoTitle(m)) + '</span>'
-      + (memos.length > 1 ? '<span class="m-move"><button class="m-btn" data-act="up" aria-label="上へ"' + (i === 0 ? ' disabled' : '') + '>▲</button>'
-        + '<button class="m-btn" data-act="down" aria-label="下へ"' + (i === memos.length - 1 ? ' disabled' : '') + '>▼</button></span>' : '')
+      + (move ? '<span class="m-move"><button class="m-btn" data-act="up" aria-label="上へ"' + (i === 0 ? ' disabled' : '') + '>▲</button>'
+        + '<button class="m-btn" data-act="down" aria-label="下へ"' + (i === active.length - 1 ? ' disabled' : '') + '>▼</button></span>' : '')
       + '</summary>'
       + '<div class="sheet">' + r.html + phHtml + '</div>'
       + '<div class="m-foot"><span class="meta">' + r.count + '</span>'
-      + '<button class="m-btn" data-act="edit">✏️ 直す</button>'
+      + (!fin && r.nDone ? '<button class="m-btn to-fin" data-act="finLines">📁 チェックした行を終了へ</button>' : '')
+      + (fin ? '' : '<button class="m-btn" data-act="edit">✏️ 直す</button>')
       + (m.text ? '<button class="m-btn" data-act="copy">📄 コピー</button>' : '')
       + '<button class="m-btn del" data-act="del">🗑 消す</button></div>'
       + '</details>';
-  });
+  };
+  let html = active.map(memoBox).join('');
+  if (!active.length) html = '<div class="sheet"><div class="empty"><div class="big">🎉</div>のこっているメモはありません。<br>終わったものは、下の「終了フォルダー」にあります。</div></div>';
+  html += '<details class="fin-box"' + (finOpen ? ' open' : '') + '><summary>📁 終了フォルダー（' + fins.length + '件）</summary>'
+    + (fins.length ? fins.map(memoBox).join('') : '<p class="fin-hint">まだ何もありません。メモの左の □ を押すと、ここに入ります。</p>') + '</details>';
   box.innerHTML = html;
   fillPhotos(box);
   if (next) {
@@ -521,13 +550,39 @@ function render() {
 function newestMemo(memos) { return memos.reduce((a, b) => (!a || b.saved > a.saved ? b : a), null); }
 // メモを1つ上か下に動かす。動かしたメモが画面の同じ所に残るようにする
 function moveMemo(id, step) {
-  const memos = load(), i = memos.findIndex(x => x.id === id), j = i + step;
+  const memos = load(), i = memos.findIndex(x => x.id === id);
+  let j = i + step;
+  while (memos[j] && memos[j].fin) j += step;   // 終了フォルダーのメモはとばす
   if (i < 0 || j < 0 || j >= memos.length) return;
   const top = () => document.querySelector('.memo[data-id="' + id + '"]').getBoundingClientRect().top;
   const before = top();
   [memos[i], memos[j]] = [memos[j], memos[i]];
   store(memos); render();
   window.scrollBy(0, top() - before);
+}
+// メモを終了フォルダーに入れる・もどす
+function setFin(id, on) {
+  const memos = load(), m = memos.find(x => x.id === id); if (!m) return;
+  if (on) m.fin = Date.now(); else delete m.fin;
+  if (on && editId === id) closeArea();
+  openIds.delete(id);
+  store(memos); render(); toast(on ? '📁 終了フォルダーに入れました' : 'もどしました');
+}
+// チェックした行だけを終了フォルダーに入れる（全部チェックしてあれば、メモごと入れる）
+function finLines(id) {
+  const memos = load(), i = memos.findIndex(x => x.id === id), m = memos[i]; if (!m) return;
+  const items = parse(m.text).filter(x => x.type === 'item'), done = m.done || {};
+  const hit = new Set(items.filter(x => done[x.id]).map(x => x.id));
+  if (!hit.size) return;
+  if (hit.size === items.length) { setFin(id, true); return; }
+  if (editId === id) closeArea();
+  const lines = m.text.split(/\r?\n/), pick = lines.filter((_, k) => hit.has(k));
+  const finDone = {}; pick.forEach((_, k) => finDone[k] = 1);
+  m.text = lines.filter((_, k) => !hit.has(k)).join('\n'); m.done = {};
+  let nid = Date.now(); while (memos.some(x => x.id === nid)) nid++;
+  memos.splice(i + 1, 0, { id: nid, text: pick.join('\n'), photos: [], saved: m.saved, done: finDone, fin: Date.now() });
+  openIds.add(id);
+  store(memos); render(); toast('📁 ' + hit.size + 'つを終了フォルダーに入れました');
 }
 function memoTitle(m) {
   const n = (m.photos || []).length;
@@ -570,7 +625,7 @@ async function saveMemo(text, photos) {
       store(memos); render(); toast('直しました'); return true;
     }
   }
-  const last = newestMemo(memos);
+  const last = newestMemo(memos.filter(x => !x.fin));
   if (!ids.length && last && last.text === text && !(last.photos || []).length) { toast('同じメモがもうあります'); return true; }
   memos.unshift({ id: Date.now(), text, photos: ids, saved: Date.now(), done: {} });
   store(memos);
@@ -670,7 +725,9 @@ $('vSave').onclick = async () => {
 };
 
 $('memos').addEventListener('toggle', e => {
-  const d = e.target; if (!d.classList || !d.classList.contains('memo')) return;
+  const d = e.target; if (!d.classList) return;
+  if (d.classList.contains('fin-box')) { finOpen = d.open; return; }
+  if (!d.classList.contains('memo')) return;
   const id = +d.dataset.id;
   if (d.open) openIds.add(id); else openIds.delete(id);
 }, true);
@@ -679,6 +736,7 @@ $('memos').onclick = async e => {
   const id = +memoEl.dataset.id;
   const pim = e.target.closest('img[data-photo]');
   if (pim) { openViewer(pim.dataset.photo); return; }
+  if (e.target.closest('.m-fin')) { e.preventDefault(); setFin(id, !memoEl.classList.contains('fin')); return; }
   if (e.target.closest('.m-move')) {   // ▲▼：メモを開いたり閉じたりせずに動かす
     e.preventDefault();
     const mv = e.target.closest('.m-btn');
@@ -689,17 +747,21 @@ $('memos').onclick = async e => {
   const btn = e.target.closest('.m-btn');
   if (btn) {
     const act = btn.dataset.act;
-    if (act === 'edit') openArea(m.text, id, m.photos);
+    if (act === 'finLines') finLines(id);
+    else if (act === 'edit') openArea(m.text, id, m.photos);
     else if (act === 'copy') {
       try { await navigator.clipboard.writeText(m.text); toast('コピーしました'); } catch (err) { toast('コピーできませんでした'); }
     } else if (act === 'del') {
-      if (!confirm(whenLabel(m.saved) + ' のメモを消しますか？\n「' + memoTitle(m) + '」')) return;
-      (m.photos || []).forEach(p => { pDel(p); photoUrl.delete(p); });
-      store(memos.filter(x => x.id !== id)); openIds.delete(id); render(); toast('消しました');
+      if (!confirm(whenLabel(m.saved) + ' のメモを完全に消しますか？\n「' + memoTitle(m) + '」\n\n終了フォルダーにも残りません。もとにもどせません。')) return;
+      if (editId === id) closeArea();
+      for (const p of m.photos || []) { await pDel(p); if (photoUrl.has(p)) URL.revokeObjectURL(photoUrl.get(p)); photoUrl.delete(p); }
+      store(load().filter(x => x.id !== id));
+      localStorage.removeItem(OLD_KEY);   // 前の形で残っている写しも消す（中身はもうメモに移してある）
+      openIds.delete(id); render(); toast('完全に消しました');
     }
     return;
   }
-  const it = e.target.closest('.item'); if (!it) return;
+  const it = e.target.closest('.item'); if (!it || m.fin) return;
   m.done = m.done || {};
   const line = it.dataset.line;
   if (m.done[line]) delete m.done[line]; else m.done[line] = 1;
